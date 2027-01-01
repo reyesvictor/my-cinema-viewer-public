@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Page privée</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font:16px/1.4 system-ui,sans-serif}
+.box{max-width:340px;width:100%;text-align:center}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;border-radius:12px;margin-top:12px;border:1px solid #8888}
+.err{color:#d4453b;min-height:1.4em}
+</style>
+</head>
+<body>
+<form class="box" id="box" hidden>
+<p>Cette page est privée. Ouvre le lien complet, ou colle le code.</p>
+<input id="code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Code">
+<button>Ouvrir</button>
+<p class="err" id="err"></p>
+</form>
+<script>
+(() => {
+  const STORE = "ugc-cle", box = document.getElementById("box"), err = document.getElementById("err");
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  async function unlock(code) {
+    const r = await fetch("data.bin", { cache: "no-cache" });
+    if (!r.ok) throw new Error("Données introuvables (" + r.status + ").");
+    const buf = await r.arrayBuffer();
+    let plain;
+    try {
+      const key = await crypto.subtle.importKey("raw", bytes(code), "AES-GCM", false, ["decrypt"]);
+      plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
+    } catch { throw new Error("Ce code ne marche pas."); }
+    const html = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    try { localStorage.setItem(STORE, code); } catch {}
+    document.open(); document.write(html); document.close();
+  }
+  const ask = msg => { box.hidden = false; err.textContent = msg || ""; };
+  const attempt = code => unlock(code).catch(e => ask(e.message));
+  box.onsubmit = e => { e.preventDefault(); attempt(document.getElementById("code").value.trim().replace(/^.*#/, "")); };
+  let code = location.hash.slice(1);
+  if (!code) try { code = localStorage.getItem(STORE) || ""; } catch {}
+  code ? attempt(code) : ask();
+})();
+</script>
+</body>
+</html>
